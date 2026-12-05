@@ -62,8 +62,6 @@ class ComplementaryFilter:
         accel = self.validate_vector(accel, "accel")
         gyro = self.validate_vector(gyro, "gyro")
 
-        # Step 1: Initialize roll and pitch from the accelerometer.
-        # Gravity cannot provide an absolute yaw measurement.
         if not self.initialized:
             accel_magnitude = np.linalg.norm(accel)
             if abs(accel_magnitude - self.gravity) >= self.accel_gate:
@@ -73,27 +71,20 @@ class ComplementaryFilter:
             self.initialized = True
             return self.attitude.copy()
 
-        # Step 2: Predict attitude using gyroscope measurements.
         euler_rates = self.body_rates_to_euler_rates(gyro)
         gyro_attitude = self.attitude + euler_rates * self.dt
 
-        # Step 3: Check whether accelerometer measurements are
-        # sufficiently close to gravity magnitude.
         accel_magnitude = np.linalg.norm(accel)
         if abs(accel_magnitude - self.gravity) < self.accel_gate:
-            # Calculate roll and pitch from the accelerometer.
+
             phi_accel, theta_accel = self.accelerometer_angles(accel)
-            # Calculate wrapped differences between measurements
-            # and the gyroscope prediction.
+
             roll_error = self.wrap_angle(phi_accel - gyro_attitude[0])
             pitch_error = self.wrap_angle(theta_accel - gyro_attitude[1])
 
-            # Step 4: Combine gyroscope and accelerometer estimates.
             gyro_attitude[0] += (1 - self.alpha) * roll_error
             gyro_attitude[1] += (1 - self.alpha) * pitch_error
 
-        # Step 5: Store the updated attitude.
-        # Yaw remains gyro-integrated because gravity does not measure yaw.
         self.attitude = gyro_attitude
 
         return self.attitude.copy()
