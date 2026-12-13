@@ -6,8 +6,6 @@ from sim.generate_imu_data import generate_imu_data
 from estimator.complementary_filter import ComplementaryFilter
 from faults.accel_dropout import inject_accel_dropout
 
-
-# Simulation configuration
 sample_rate_hz = 100.0
 dt = 1.0 / sample_rate_hz
 
@@ -22,8 +20,6 @@ true_attitude = imu_data["euler_angles"]
 gyro = imu_data["gyro_measurements"]
 accel = imu_data["accel_measurements"]
 
-
-# Inject accelerometer dropout
 faulty_accel = inject_accel_dropout(
     accel,
     time,
@@ -31,8 +27,6 @@ faulty_accel = inject_accel_dropout(
     duration_s=5.0
 )
 
-
-# Run nominal and faulty estimators
 nominal_filter = ComplementaryFilter(dt)
 faulty_filter = ComplementaryFilter(dt)
 
@@ -48,8 +42,6 @@ for i in range(len(time)):
         faulty_accel[i], gyro[i]
     )
 
-
-# Calculate wrapped angular errors
 nominal_error = (
     nominal_attitude - true_attitude + np.pi
 ) % (2 * np.pi) - np.pi
@@ -58,8 +50,6 @@ faulty_error = (
     faulty_attitude - true_attitude + np.pi
 ) % (2 * np.pi) - np.pi
 
-
-# Calculate RMSE in degrees
 nominal_rmse = np.rad2deg(
     np.sqrt(np.mean(nominal_error**2, axis=0))
 )
@@ -69,7 +59,6 @@ faulty_rmse = np.rad2deg(
 )
 
 
-# Calculate RMSE during dropout only
 dropout_mask = (time >= 40.0) & (time < 45.0)
 
 dropout_rmse = np.rad2deg(
@@ -98,7 +87,7 @@ for i, axis in enumerate(["Roll", "Pitch", "Yaw"]):
     print(f"{axis}: {dropout_rmse[i]:.4f} deg")
 
 
-# Plot attitude errors
+# plot attitude errors
 fig, axes = plt.subplots(3, 1, figsize=(12, 9), sharex=True)
 
 for i, axis in enumerate(["Roll", "Pitch", "Yaw"]):
