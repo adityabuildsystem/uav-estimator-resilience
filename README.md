@@ -1,104 +1,104 @@
 # UAV Estimator Resilience Test Harness
 
-A small tool that stress-tests a UAV attitude estimator. It feeds in IMU data (simulated or from a flight log), injects realistic sensor faults, runs an Extended Kalman Filter (EKF), and generates a **Resilience Report** showing which faults break the estimate, how quickly they are detected, and how well the system recovers.
+A Python-based engineering verification tool for evaluating UAV attitude-estimator performance under simulated IMU noise and sensor faults.
 
-> **Status:** work in progress. Sections marked *TODO* are filled in as each stage is built. No results are claimed until the plots exist.
+The project generates repeatable IMU data, estimates attitude using complementary and quaternion-based EKF approaches, injects sensor faults, and evaluates estimation performance against simulated ground truth.
 
----
+> **Status:** Engineering prototype. Not certified for flight or safety-critical use.
 
-## Why this exists
+## Features
 
-Flight software teams usually test estimators on healthy sensor data. Real sensors drift, drop out, freeze, and spike. This harness makes it cheap to ask: *"What happens to my attitude estimate when the gyro drifts for 10 seconds?"* and get a repeatable, plotted answer.
+- Synthetic UAV attitude trajectory generation.
+- Three-axis gyroscope and accelerometer simulation.
+- White measurement noise and Gauss-Markov bias models.
+- Complementary-filter attitude estimation.
+- Quaternion-based attitude EKF.
+- Sensor fault injection, including gyro bias steps and accelerometer dropout.
+- Estimator accuracy comparisons against simulated ground truth.
+- Automated test suite using pytest.
 
-## What it does
+## Estimator comparison
 
-1. **Simulates** a flight trajectory and a noisy IMU (or replays a real log).
-2. **Estimates** attitude with an EKF.
-3. **Injects** faults into the sensor stream (bias step, drift ramp, dropout, frozen output, spikes, noise inflation, scale-factor error).
-4. **Detects** faults with a residual-based (innovation / chi-square) test.
-5. **Measures** peak error, RMSE, time-to-detect, false-alarm rate, and recovery time.
-6. **Reports** everything in one HTML file (PDF optional).
+The following results were obtained using the current 120-second simulated trajectory.
 
-## Quick start
+| Axis | Complementary filter RMSE | EKF RMSE |
+|---|---:|---:|
+| Roll | 0.1296° | 0.1271° |
+| Pitch | 0.1320° | 0.1325° |
+| Yaw | 3.2269° | 3.4257° |
 
-```bash
-git clone <repo-url>
-cd <repo>
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python run.py --config config.yaml --faults all --out report/
-```
+The two estimators produce comparable roll and pitch accuracy. Neither provides absolute yaw correction because the simulation does not include a magnetometer or another absolute heading reference.
 
-Open `report/index.html`.  *(TODO: confirm commands once `run.py` exists.)*
+See `reports/estimator_comparison.png`.
 
-## Configuration
-
-Everything is controlled by `config.yaml`: simulation settings, IMU noise model, which faults to run, detector thresholds, and report options. The noise values should come from your own Allan-variance analysis of a real sensor. See the comments in the file.
-
-## Fault models
-
-| Fault | What it represents | Main parameters |
-|---|---|---|
-| Bias step | Sudden constant offset (e.g. after a shock) | magnitude, start time |
-| Drift ramp | Slowly growing offset (e.g. temperature drift) | ramp rate, start time |
-| Dropout | Sensor stops updating | start time, duration |
-| Frozen output | Sensor repeats the last value | start time, duration |
-| Spikes | Random outliers | probability, magnitude |
-| Noise inflation | Noise level suddenly increases | multiplier, start time |
-| Scale-factor error | Gain error on the measurement | factor, start time |
-
-## Metrics
-
-- **Peak attitude error:** largest error during or after the fault (degrees)
-- **RMSE:** error over the whole run, and over the fault window
-- **Time-to-detect:** seconds from fault start to the detector flagging it
-- **False-alarm rate:** detector triggers per hour on fault-free data
-- **Recovery time:** seconds for the error to return below a threshold after the fault ends
-
-## Project structure
-
-```
-sim/          trajectory and IMU simulation, log loaders
-estimator/    EKF implementation
-faults/       fault injection library
-detector/     residual-based detection
-metrics/      metric calculations
-report/       HTML report templates and generator
-tests/        pytest tests (fixed random seeds)
-data/         sample data (check licences before adding real logs)
-config.yaml   run configuration
-run.py        command-line entry point
-```
-
-## Example results
-
-*TODO: add one plot per fault type and a summary table after the first full run.*
+Additional experiments:
+- `reports/complementary_filter_estimation.png`
+- `reports/accel_dropout_experiment.png`
 
 ## Validation
 
-*TODO: describe how the EKF was checked (for example, against ground truth in simulation, and against a complementary filter baseline).*
+The project includes automated tests for simulation components, sensor models, estimators, and fault injection.
 
-## Limitations (please read)
+Current test result:
 
-- This is an **engineering analysis tool**, not a certified safety-critical product, and not a safety certification.
-- Unless you supply your own estimator or logs, the harness tests a **reference EKF** with your sensor characteristics. That is a proxy for your real system.
-- Simulated faults are simplified models of real failures.
+`77 passed`
 
-## Roadmap
+The estimator comparison uses simulated ground truth. The results demonstrate behavior under the configured simulation assumptions; they do not establish real-world sensor fidelity or flight performance.
 
-- [ ] Python EKF baseline and complementary-filter comparison
-- [ ] Fault injection library with plots
-- [ ] Detector, metrics, and false-alarm analysis
-- [ ] Real-log replay and automatic report
-- [ ] C++ port of the estimator
-- [ ] PX4 SITL integration (replay logs through PX4's own estimator)
+## Project structure
 
-## Contact
+```text
+sim/          Trajectory and IMU simulation
+estimator/    Complementary filter and attitude EKF
+faults/       Sensor fault injection
+scripts/      Experiments and diagnostic scripts
+tests/        Automated pytest suite
+reports/      Generated experiment plots
+config.yaml   Simulation and estimator configuration
+```
 
-Author: Aditya (adityabuildsystem)
+## Running the project
 
-Email: aditya.autonomy@gmail.com
+Create and activate a virtual environment, then install dependencies:
 
-## Licence
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
 
-Released under MIT License.
+Run the tests:
+
+```powershell
+pytest -q
+```
+
+Run the estimator comparison:
+
+```powershell
+python -m scripts.compare_estimators
+```
+
+## Limitations
+
+- The trajectory is a simplified attitude simulation, not a full six-degree-of-freedom aircraft dynamics model.
+- IMU noise parameters are illustrative assumptions, not measured sensor characteristics.
+- Simulated fault models approximate selected sensor failure behaviors.
+- The attitude EKF does not estimate gyro bias.
+- Absolute yaw is unobservable from accelerometer gravity measurements alone.
+- No real flight-log validation or hardware-in-the-loop testing is claimed.
+- This project is an engineering analysis and verification prototype, not a certified safety-critical product.
+
+## Future extensions
+
+- Statistical innovation-based fault detection.
+- Detection-delay and false-alarm metrics.
+- Additional fault models.
+- Real IMU log replay.
+- HTML resilience report generation.
+- PX4 SITL integration.
+- C++ estimator implementation.
+
+## License
+
+MIT License.
