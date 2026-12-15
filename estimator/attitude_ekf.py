@@ -4,24 +4,9 @@ import numpy as np
 
 class AttitudeEKF:
 
-    def __init__(
-        self,
-        dt,
-        gravity=9.81,
-        gyro_noise_std=0.03536,
-        accel_direction_std=0.015,
-        accel_gate=1.5,
-        initial_attitude_std=0.1
-    ):
+    def __init__(self, dt, gravity=9.81, gyro_noise_std=0.03536, accel_direction_std=0.015, accel_gate=1.5, initial_attitude_std=0.1):
 
-        parameters = [
-            dt,
-            gravity,
-            gyro_noise_std,
-            accel_direction_std,
-            accel_gate,
-            initial_attitude_std
-        ]
+        parameters = [dt, gravity, gyro_noise_std, accel_direction_std, accel_gate, initial_attitude_std]
 
         if not np.all(np.isfinite(parameters)):
             raise ValueError("Parameters must be finite")
@@ -29,12 +14,7 @@ class AttitudeEKF:
         if dt <= 0 or gravity <= 0:
             raise ValueError("dt and gravity must be positive")
 
-        if min(
-            gyro_noise_std,
-            accel_direction_std,
-            accel_gate,
-            initial_attitude_std
-        ) <= 0:
+        if min(gyro_noise_std, accel_direction_std, accel_gate, initial_attitude_std) <= 0:
             raise ValueError("Noise and gate parameters must be positive")
 
         self.dt = dt
@@ -43,11 +23,10 @@ class AttitudeEKF:
         self.accel_direction_std = accel_direction_std
         self.accel_gate = accel_gate
 
-        # Quaternion: [w, x, y, z]
         self.q = np.array([1.0, 0.0, 0.0, 0.0])
 
-        # Covariance of the 3D attitude error state
-        self.P = np.eye(3) * initial_attitude_std**2
+        self.P = np.diag([initial_attitude_std**2, initial_attitude_std**2, 0.0])
+        self.last_delta_theta = np.zeros(3)
 
         self.initialized = False
 
@@ -167,7 +146,6 @@ class AttitudeEKF:
             np.sqrt(accel[1]**2 + accel[2]**2)
         )
 
-        # Gravity provides no absolute yaw.
         yaw = 0.0
 
         self.q = self.quaternion_from_euler(
@@ -178,14 +156,14 @@ class AttitudeEKF:
         self.initialized = True
 
     def predict(self, gyro):
+        gyro = self.validate_vector(gyro, "gyro")
 
-        # Gyroscope measurement is in rad/s.
         omega = gyro
+        omega_norm = np.linalg.norm(omega)
 
-        angle = np.linalg.norm(omega) * self.dt
-
-        if angle > 1e-12:
-            axis = omega / np.linalg.norm(omega)
+        if omega_norm > 1e-12:
+            angle = omega_norm * self.dt
+            axis = omega / omega_norm
 
             dq = np.concatenate((
                 [np.cos(angle / 2)],
@@ -195,38 +173,33 @@ class AttitudeEKF:
             self.q = self.quaternion_multiply(self.q, dq)
             self.q = self.normalize_quaternion(self.q)
 
-        # First-order attitude error covariance propagation.
         F = np.eye(3) - self.skew(omega) * self.dt
 
-        # Gyro noise contributes uncertainty to attitude.
         Q = (
             self.gyro_noise_std**2
             * self.dt**2
             * np.eye(3)
         )
 
-        self.P = F @ self.P @ F.T + Q
+        self.last_F = F.copy()
 
+        self.P = F @ self.P @ F.T + Q
         self.P = 0.5 * (self.P + self.P.T)
 
     def update_accelerometer(self, accel):
 
         magnitude = np.linalg.norm(accel)
 
-        # Reject acceleration measurements that do not resemble gravity.
         if abs(magnitude - self.gravity) >= self.accel_gate:
             return
 
         z = accel / magnitude
 
-        # Predicted gravity direction in body coordinates.
         h = self.rotation_matrix().T @ np.array([0.0, 0.0, 1.0])
 
         # Measurement innovation.
         innovation = z - h
 
-        # Measurement Jacobian for right-multiplicative
-        # small-angle attitude error.
         H = self.skew(h)
 
         R = self.accel_direction_std**2 * np.eye(3)
@@ -236,8 +209,8 @@ class AttitudeEKF:
         K = self.P @ H.T @ np.linalg.inv(S)
 
         delta_theta = K @ innovation
+        self.last_delta_theta = delta_theta.copy()
 
-        # Convert small-angle correction into a quaternion.
         dq = np.concatenate((
             [1.0],
             0.5 * delta_theta
@@ -248,7 +221,6 @@ class AttitudeEKF:
         self.q = self.quaternion_multiply(self.q, dq)
         self.q = self.normalize_quaternion(self.q)
 
-        # Joseph covariance update for numerical stability.
         I = np.eye(3)
 
         A = I - K @ H
@@ -271,5 +243,17 @@ class AttitudeEKF:
 
         self.predict(gyro)
         self.update_accelerometer(accel)
+
+        return self.quaternion_to_euler(self.q).copy()
+
+    def update_without_accelerometer(self, accel, gyro):
+        accel = self.validate_vector(accel, "accel")
+        gyro = self.validate_vector(gyro, "gyro")
+
+        if not self.initialized:
+            self.initialize(accel)
+            return self.quaternion_to_euler(self.q)
+
+        self.predict(gyro)
 
         return self.quaternion_to_euler(self.q).copy()
